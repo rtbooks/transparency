@@ -9,6 +9,8 @@
 import { prisma } from '@/lib/prisma';
 import { buildCurrentVersionWhere, closeVersion, buildNewVersionData } from '@/lib/temporal/temporal-utils';
 import type { BankStatementLine } from '@/generated/prisma/client';
+import { recordPayment } from '@/services/bill-payment.service';
+import { recalculateBillStatus } from '@/services/bill.service';
 
 // ── Types ───────────────────────────────────────────────────────────────
 
@@ -93,11 +95,80 @@ export async function autoMatchStatement(
     return { total: 0, exactMatches: 0, fuzzyMatches: 0, unmatched: 0, matches: [] };
   }
 
+  // Bills are accruals, not ledger cash transactions. Resolve uniquely-identifiable
+  // bill payments before matching existing ledger transactions so imports can settle
+  // pending receivables/payables and create the corresponding bank transfer entry.
   const dates = unmatchedLines.map((l) => l.transactionDate.getTime());
   const minDate = new Date(Math.min(...dates));
   const maxDate = new Date(Math.max(...dates));
   minDate.setDate(minDate.getDate() - FUZZY_DATE_TOLERANCE_DAYS);
   maxDate.setDate(maxDate.getDate() + FUZZY_DATE_TOLERANCE_DAYS);
+
+  const bills = await prisma.bill.findMany({
+    where: {
+      organizationId,
+      status: { in: ['PENDING', 'PARTIAL'] },
+      direction: { in: ['PAYABLE', 'RECEIVABLE'] },
+    },
+  });
+  const billMatches: MatchResult[] = [];
+  const consumedBillIds = new Set<string>();
+  const consumedLineIds = new Set<string>();
+
+  for (const line of unmatchedLines) {
+    const amount = Math.abs(Number(line.amount));
+    const candidates = bills.filter((bill: any) => {
+      if (consumedBillIds.has(bill.id)) return false;
+      const signMatches = bill.direction === 'PAYABLE' ? Number(line.amount) < 0 : Number(line.amount) > 0;
+      const remaining = Number(bill.amount) - Number(bill.amountPaid ?? 0);
+      return signMatches && amount <= remaining + 0.01 &&
+        descriptionSimilarity(line.description, bill.description) >= 0.3;
+    });
+    // Ambiguous amounts/descriptions must be reviewed rather than guessed.
+    if (candidates.length !== 1) continue;
+
+    const bill = candidates[0];
+    const payment = await recordPayment({
+      billId: bill.id,
+      organizationId,
+      amount,
+      transactionDate: line.transactionDate,
+      cashAccountId: bankAccount.accountId,
+      description: line.description,
+      referenceNumber: line.referenceNumber,
+      createdBy: undefined,
+      paymentMethod: 'OTHER',
+    });
+    await recalculateBillStatus(bill.id);
+    await prisma.bankStatementLineMatch.create({
+      data: {
+        lineId: line.id,
+        transactionId: payment.transactionId,
+        amount,
+        confidence: 'AUTO_EXACT',
+      },
+    });
+    await prisma.bankStatementLine.update({
+      where: { id: line.id },
+      data: { matchConfidence: 'AUTO_EXACT', status: 'MATCHED' },
+    });
+    consumedBillIds.add(bill.id);
+    consumedLineIds.add(line.id);
+    billMatches.push({
+      statementLineId: line.id,
+      transactionId: payment.transactionId,
+      amount,
+      confidence: 'AUTO_EXACT',
+      reason: `Matched pending ${bill.direction.toLowerCase()} bill: ${bill.description}`,
+    });
+  }
+
+  const remainingLines = unmatchedLines.filter((line) => !consumedLineIds.has(line.id));
+  const matches: MatchResult[] = [...billMatches];
+
+  if (remainingLines.length === 0) {
+    return { total: unmatchedLines.length, exactMatches: billMatches.length, fuzzyMatches: 0, unmatched: 0, matches };
+  }
 
   const accountId = bankAccount.accountId;
   const ledgerTxns = await prisma.transaction.findMany({
@@ -123,11 +194,10 @@ export async function autoMatchStatement(
     reconciled: t.reconciled,
   }));
 
-  const matchedTxnIds = new Set<string>();
-  const matches: MatchResult[] = [];
+  const matchedTxnIds = new Set<string>(billMatches.map((match) => match.transactionId));
 
   // Pass 1: Exact matches (amount + date + reference number)
-  for (const line of unmatchedLines) {
+  for (const line of remainingLines) {
     if (line.status !== 'UNMATCHED') continue;
     const lineAmount = Number(line.amount);
 
@@ -156,7 +226,7 @@ export async function autoMatchStatement(
   const exactMatchedLineIds = new Set(matches.map((m) => m.statementLineId));
 
   // Pass 2: Fuzzy matches (amount + date within tolerance)
-  for (const line of unmatchedLines) {
+  for (const line of remainingLines) {
     if (exactMatchedLineIds.has(line.id)) continue;
     const lineAmount = Number(line.amount);
 

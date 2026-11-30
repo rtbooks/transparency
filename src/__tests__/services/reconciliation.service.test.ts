@@ -16,6 +16,7 @@ import { MAX_DATE } from '@/lib/temporal/temporal-utils';
 jest.mock('@/lib/prisma', () => ({
   prisma: {
     bankAccount: { findUnique: jest.fn() },
+    bill: { findMany: jest.fn() },
     bankStatementLine: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -42,6 +43,9 @@ jest.mock('@/lib/prisma', () => ({
   },
 }));
 
+jest.mock('@/services/bill-payment.service', () => ({ recordPayment: jest.fn() }));
+jest.mock('@/services/bill.service', () => ({ recalculateBillStatus: jest.fn() }));
+
 import {
   autoMatchStatement,
   manualMatch,
@@ -49,6 +53,8 @@ import {
   skipLine,
   completeReconciliation,
 } from '@/services/reconciliation.service';
+import { recordPayment } from '@/services/bill-payment.service';
+import { recalculateBillStatus } from '@/services/bill.service';
 
 // ── Test Data ───────────────────────────────────────────────────────────
 
@@ -96,6 +102,7 @@ describe('autoMatchStatement', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.bankAccount.findUnique as jest.Mock).mockResolvedValue(bankAccount);
+    (prisma.bill.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.bankStatementLineMatch.create as jest.Mock).mockResolvedValue({});
   });
 
@@ -114,6 +121,30 @@ describe('autoMatchStatement', () => {
     expect(result.unmatched).toBe(0);
     expect(result.matches[0].confidence).toBe('AUTO_EXACT');
     expect(result.matches[0].transactionId).toBe('txn-1');
+  });
+
+  it('creates and links a payment for a uniquely matched pending payable bill', async () => {
+    const line = makeLine({ description: 'Electric Company invoice', referenceNumber: null });
+    (prisma.bankStatementLine.findMany as jest.Mock).mockResolvedValue([line]);
+    (prisma.bill.findMany as jest.Mock).mockResolvedValue([{
+      id: 'bill-1', description: 'Electric Company invoice', direction: 'PAYABLE',
+      amount: 150, amountPaid: 0, dueDate: line.transactionDate, payments: [],
+    }]);
+    (recordPayment as jest.Mock).mockResolvedValue({ transactionId: 'bill-payment-txn' });
+    (prisma.bankStatementLineMatch.create as jest.Mock).mockResolvedValue({});
+    (prisma.bankStatementLine.update as jest.Mock).mockResolvedValue({});
+
+    const result = await autoMatchStatement('stmt-1', 'ba-1', 'org-1');
+
+    expect(recordPayment).toHaveBeenCalledWith(expect.objectContaining({
+      billId: 'bill-1', organizationId: 'org-1', amount: 150, cashAccountId: 'acct-checking',
+    }));
+    expect(recalculateBillStatus).toHaveBeenCalledWith('bill-1');
+    expect(prisma.bankStatementLineMatch.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ lineId: 'line-1', transactionId: 'bill-payment-txn', amount: 150 }),
+    });
+    expect(result.matches[0].transactionId).toBe('bill-payment-txn');
+    expect(result.unmatched).toBe(0);
   });
 
   it('should find fuzzy match when amount matches but date differs by 2 days', async () => {
