@@ -42,6 +42,15 @@ const StatementResponseSchema = z.object({
   closingBalance: z.any(),
   fileName: z.string(),
   status: z.enum(['DRAFT', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']),
+  openBills: z.array(z.object({
+    id: z.string(),
+    description: z.string(),
+    direction: z.enum(['PAYABLE', 'RECEIVABLE']),
+    status: z.enum(['PENDING', 'PARTIAL', 'OVERDUE']),
+    amount: z.any(),
+    remainingAmount: z.number(),
+    dueDate: z.string().nullable(),
+  })),
 });
 
 // ── Statement Line Response Schema ──────────────────────────────────────
@@ -83,8 +92,9 @@ const AutoMatchResponseSchema = z.object({
 // ── Line Action Schema ──────────────────────────────────────────────────
 
 const LineActionSchema = z.object({
-  action: z.enum(['match', 'unmatch', 'skip', 'remove-match']),
+  action: z.enum(['match', 'match-bill', 'unmatch', 'skip', 'remove-match']),
   transactionId: z.string().uuid().optional(),
+  billId: z.string().uuid().optional(),
   amount: z.number().positive().optional(),
   matches: z.array(z.object({
     transactionId: z.string().uuid(),
@@ -148,6 +158,10 @@ describe('Reconciliation API Contracts', () => {
         closingBalance: '4850.00',
         fileName: 'january.csv',
         status: 'DRAFT',
+        openBills: [{
+          id: 'bill-1', description: 'Electricity', direction: 'PAYABLE', status: 'PENDING',
+          amount: '150.00', remainingAmount: 150, dueDate: '2026-01-15T12:00:00.000Z',
+        }],
       };
       expect(StatementResponseSchema.safeParse(response).success).toBe(true);
     });
@@ -158,7 +172,7 @@ describe('Reconciliation API Contracts', () => {
           id: 'stmt-1', organizationId: 'org-1', bankAccountId: 'ba-1',
           statementDate: '2026-01-31T12:00:00.000Z', periodStart: '2026-01-01T12:00:00.000Z',
           periodEnd: '2026-01-31T12:00:00.000Z', openingBalance: '0', closingBalance: '0',
-          fileName: 'test.csv', status,
+          fileName: 'test.csv', status, openBills: [],
         };
         expect(StatementResponseSchema.safeParse(response).success).toBe(true);
       }
@@ -206,6 +220,15 @@ describe('Reconciliation API Contracts', () => {
   });
 
   describe('Line Actions', () => {
+    it('should accept matching a statement line to an open bill', () => {
+      const action = {
+        action: 'match-bill',
+        billId: '550e8400-e29b-41d4-a716-446655440000',
+        amount: 125,
+      };
+      expect(LineActionSchema.safeParse(action).success).toBe(true);
+    });
+
     it('should accept match action with transactionId', () => {
       const action = { action: 'match', transactionId: '550e8400-e29b-41d4-a716-446655440000' };
       expect(LineActionSchema.safeParse(action).success).toBe(true);

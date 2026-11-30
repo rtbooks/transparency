@@ -50,9 +50,26 @@ export async function GET(
       orderBy: { transactionDate: 'asc' },
     });
 
+    const openBills = await prisma.bill.findMany({
+      where: {
+        organizationId: ctx.orgId,
+        status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
+      },
+      orderBy: [{ dueDate: 'asc' }, { description: 'asc' }],
+    });
+
     return NextResponse.json({
       ...statement,
       unreconciledTransactions,
+      openBills: openBills.map((bill) => ({
+        id: bill.id,
+        description: bill.description,
+        direction: bill.direction,
+        status: bill.status,
+        amount: bill.amount,
+        remainingAmount: Number(bill.amount) - Number(bill.amountPaid),
+        dueDate: bill.dueDate,
+      })),
     });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);

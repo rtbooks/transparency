@@ -56,6 +56,16 @@ interface LedgerTransaction {
   reconciled: boolean;
 }
 
+interface OpenBill {
+  id: string;
+  description: string;
+  direction: 'PAYABLE' | 'RECEIVABLE';
+  status: string;
+  amount: string;
+  remainingAmount: number;
+  dueDate: string | null;
+}
+
 interface StatementDetail {
   id: string;
   fileName: string;
@@ -67,6 +77,7 @@ interface StatementDetail {
   status: string;
   lines: StatementLine[];
   unreconciledTransactions: LedgerTransaction[];
+  openBills: OpenBill[];
 }
 
 interface ReconciliationWorkspaceProps {
@@ -165,6 +176,31 @@ export function ReconciliationWorkspace({
         if (updated.status === 'MATCHED') {
           setSelectedLine(null);
         }
+      }
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleBillMatch = async (lineId: string, bill: OpenBill) => {
+    const line = statement?.lines.find((entry) => entry.id === lineId);
+    if (!line) return;
+    const alreadyMatched = line.matches.reduce((sum, match) => sum + parseFloat(match.amount), 0);
+    const lineRemaining = Math.abs(parseFloat(line.amount)) - alreadyMatched;
+    const amount = Math.min(lineRemaining, bill.remainingAmount);
+    if (amount <= 0) return;
+
+    setActionLoading(lineId);
+    try {
+      const res = await fetch(`${basePath}/lines/${lineId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'match-bill', billId: bill.id, amount }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        await fetchStatement();
+        if (updated.status === 'MATCHED') setSelectedLine(null);
       }
     } finally {
       setActionLoading(null);
@@ -486,6 +522,57 @@ export function ReconciliationWorkspace({
                           {formatCurrency(selMatched)} matched · {formatCurrency(selRemaining)} remaining of {formatCurrency(selAmount)}
                         </p>
                       )}
+                    </div>
+                  );
+                })()}
+                {(() => {
+                  const selLine = statement.lines.find((line) => line.id === selectedLine);
+                  if (!selLine) return null;
+                  const lineRemaining = Math.abs(parseFloat(selLine.amount)) -
+                    selLine.matches.reduce((sum, match) => sum + parseFloat(match.amount), 0);
+                  const lineIsOutflow = parseFloat(selLine.amount) < 0;
+                  const availableBills = statement.openBills.filter((bill) =>
+                    (lineIsOutflow ? bill.direction === 'PAYABLE' : bill.direction === 'RECEIVABLE') &&
+                    bill.remainingAmount > 0.01
+                  );
+                  return (
+                    <div className="mb-4">
+                      <h3 className="text-sm font-semibold mb-2">Open Payables &amp; Receivables</h3>
+                      {availableBills.length === 0 ? (
+                        <p className="text-xs text-muted-foreground py-2">
+                          No open {lineIsOutflow ? 'payables' : 'receivables'} available.
+                        </p>
+                      ) : availableBills.map((bill) => {
+                        const amount = Math.min(lineRemaining, bill.remainingAmount);
+                        return (
+                          <button
+                            key={bill.id}
+                            type="button"
+                            className="w-full text-left border rounded-md p-3 mb-1 text-sm hover:bg-muted/50 disabled:opacity-50"
+                            onClick={() => handleBillMatch(selectedLine, bill)}
+                            disabled={actionLoading === selectedLine || amount <= 0}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <Badge variant="outline" className="text-xs">{bill.direction}</Badge>
+                                  <span className="text-xs text-muted-foreground">{bill.status}</span>
+                                </div>
+                                <p className="truncate mt-1">{bill.description}</p>
+                                {bill.dueDate && (
+                                  <p className="text-xs text-muted-foreground">
+                                    Due {new Date(bill.dueDate).toLocaleDateString()}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="text-right flex-shrink-0">
+                                <p className="font-mono">{formatCurrency(bill.remainingAmount)} due</p>
+                                <p className="text-xs text-primary">Match {formatCurrency(amount)}</p>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   );
                 })()}
