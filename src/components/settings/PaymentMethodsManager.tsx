@@ -41,8 +41,8 @@ interface PaymentMethod {
   stripeAccountId: string | null;
   stripeChargesEnabled: boolean;
   stripePayoutsEnabled: boolean;
-  stripeFeePercent: number;
-  stripeFeeFixed: number;
+  feePercent: number;
+  feeFixed: number;
   handle: string | null;
   accountId: string | null;
   payableTo: string | null;
@@ -98,6 +98,13 @@ const METHOD_META: Record<
     icon: Plus,
     description: 'Other payment method',
   },
+};
+
+const FEE_RATE_COPY: Partial<Record<PaymentMethodType, string>> = {
+  STRIPE:
+    'Standard Stripe rate is 2.9% + $0.30. Nonprofits may qualify for 2.2% + $0.30.',
+  VENMO:
+    'Venmo business profiles charge 1.9% + $0.10 per payment.',
 };
 
 interface PaymentMethodsManagerProps {
@@ -353,6 +360,82 @@ export function PaymentMethodsManager({
   );
 }
 
+// --- Processing Fee Fields ---
+
+interface ProcessingFeeFieldsProps {
+  type: PaymentMethodType;
+  feePercent: number;
+  feeFixed: number;
+  onChange: (updates: { feePercent?: number; feeFixed?: number }) => void;
+  onSave: () => void;
+  saving: boolean;
+}
+
+function ProcessingFeeFields({
+  type,
+  feePercent,
+  feeFixed,
+  onChange,
+  onSave,
+  saving,
+}: ProcessingFeeFieldsProps) {
+  const rateCopy = FEE_RATE_COPY[type];
+
+  return (
+    <div>
+      <h4 className="mb-2 text-sm font-medium text-gray-700">
+        Processing Fee Configuration
+      </h4>
+      <p className="mb-3 text-xs text-gray-500">
+        Donors are charged these fees on top of their donation so your
+        organization receives the full amount.{rateCopy ? ` ${rateCopy}` : ''}
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs font-medium text-gray-600">
+            Fee Percent (%)
+          </label>
+          <Input
+            type="number"
+            step="0.1"
+            min="0"
+            max="99.99"
+            value={feePercent}
+            onChange={(e) =>
+              onChange({ feePercent: parseFloat(e.target.value) || 0 })
+            }
+            placeholder={type === 'VENMO' ? '1.9' : '2.9'}
+          />
+        </div>
+        <div>
+          <label className="text-xs font-medium text-gray-600">
+            Fixed Fee ($)
+          </label>
+          <Input
+            type="number"
+            step="0.01"
+            min="0"
+            max="100"
+            value={feeFixed}
+            onChange={(e) =>
+              onChange({ feeFixed: parseFloat(e.target.value) || 0 })
+            }
+            placeholder={type === 'VENMO' ? '0.10' : '0.30'}
+          />
+        </div>
+      </div>
+      <Button
+        size="sm"
+        className="mt-3"
+        onClick={onSave}
+        disabled={saving}
+      >
+        Save Fee Settings
+      </Button>
+    </div>
+  );
+}
+
 // --- Individual Method Card ---
 
 interface MethodCardProps {
@@ -385,8 +468,8 @@ function MethodCard({
     handle: string;
     payableTo: string;
     mailingAddress: string;
-    stripeFeePercent?: number;
-    stripeFeeFixed?: number;
+    feePercent?: number;
+    feeFixed?: number;
   }>({
     label: method.label || '',
     instructions: method.instructions || '',
@@ -487,53 +570,21 @@ function MethodCard({
                 Disconnect Stripe
               </Button>
               <div className="mt-4 border-t pt-4">
-                <h4 className="text-sm font-medium text-gray-700 mb-2">Processing Fee Configuration</h4>
-                <p className="text-xs text-gray-500 mb-3">
-                  Donors are charged these fees on top of their donation so your organization receives the full amount. Standard Stripe rate is 2.9% + $0.30. Nonprofits may qualify for 2.2% + $0.30.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-gray-600">Fee Percent (%)</label>
-                    <Input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="10"
-                      value={formState.stripeFeePercent ?? method.stripeFeePercent}
-                      onChange={(e) =>
-                        setFormState({ ...formState, stripeFeePercent: parseFloat(e.target.value) || 0 })
-                      }
-                      placeholder="2.9"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-gray-600">Fixed Fee ($)</label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max="5"
-                      value={formState.stripeFeeFixed ?? method.stripeFeeFixed}
-                      onChange={(e) =>
-                        setFormState({ ...formState, stripeFeeFixed: parseFloat(e.target.value) || 0 })
-                      }
-                      placeholder="0.30"
-                    />
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => {
+                <ProcessingFeeFields
+                  type={method.type}
+                  feePercent={formState.feePercent ?? method.feePercent}
+                  feeFixed={formState.feeFixed ?? method.feeFixed}
+                  onChange={(updates) =>
+                    setFormState({ ...formState, ...updates })
+                  }
+                  onSave={() =>
                     onUpdate({
-                      stripeFeePercent: formState.stripeFeePercent ?? method.stripeFeePercent,
-                      stripeFeeFixed: formState.stripeFeeFixed ?? method.stripeFeeFixed,
-                    });
-                  }}
-                  disabled={saving}
-                >
-                  Save Fee Settings
-                </Button>
+                      feePercent: formState.feePercent ?? method.feePercent,
+                      feeFixed: formState.feeFixed ?? method.feeFixed,
+                    })
+                  }
+                  saving={saving}
+                />
               </div>
               <div className="mt-4 border-t pt-4">
                 <h4 className="text-sm font-medium text-gray-700 mb-2">Linked Accounting Account</h4>
@@ -609,6 +660,26 @@ function MethodCard({
                     ? '$cashtag'
                     : 'email or phone'
                 }
+              />
+            </div>
+          )}
+
+          {method.type === 'VENMO' && (
+            <div className="rounded-md border border-blue-100 bg-blue-50 p-4">
+              <ProcessingFeeFields
+                type={method.type}
+                feePercent={formState.feePercent ?? method.feePercent}
+                feeFixed={formState.feeFixed ?? method.feeFixed}
+                onChange={(updates) =>
+                  setFormState({ ...formState, ...updates })
+                }
+                onSave={() =>
+                  onUpdate({
+                    feePercent: formState.feePercent ?? method.feePercent,
+                    feeFixed: formState.feeFixed ?? method.feeFixed,
+                  })
+                }
+                saving={saving}
               />
             </div>
           )}

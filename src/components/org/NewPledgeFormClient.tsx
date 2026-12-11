@@ -23,6 +23,10 @@ import { useToast } from '@/hooks/use-toast';
 import { formatCurrency } from '@/lib/utils/account-tree';
 import { VenmoQRCode } from '@/components/donations/VenmoQRCode';
 import { meetsStripeMinimum, STRIPE_MINIMUM_USD } from '@/lib/stripe-minimum';
+import {
+  calculateFeeAmount,
+  calculateFeeInclusiveTotal,
+} from '@/lib/payment-fees';
 
 const donationSchema = z.object({
   amount: z.number().optional(),
@@ -50,6 +54,8 @@ interface PaymentMethodInfo {
   handle: string | null;
   payableTo: string | null;
   mailingAddress: string | null;
+  feePercent: number;
+  feeFixed: number;
 }
 
 const METHOD_ICONS: Record<PaymentMethodType, React.ElementType> = {
@@ -318,24 +324,51 @@ export function NewPledgeFormClient({
                         {method.instructions}
                       </p>
                     )}
-                    {method.type === 'VENMO' && method.handle && (
-                      <VenmoQRCode
-                        handle={method.handle}
-                        amount={createdDonationAmount}
-                        note={`Donation to ${organizationName}`}
-                      />
-                    )}
+                    {method.type === 'VENMO' && method.handle && (() => {
+                      const total = calculateFeeInclusiveTotal(
+                        createdDonationAmount,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      const fee = calculateFeeAmount(
+                        createdDonationAmount,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      return (
+                        <>
+                          <VenmoQRCode
+                            handle={method.handle}
+                            amount={total}
+                            note={`Donation to ${organizationName}`}
+                            pledgeId={createdDonationId}
+                          />
+                          {fee > 0 && (
+                            <p className="mt-2 text-xs text-gray-500">
+                              A processing fee of ${fee.toFixed(2)} is included — send $
+                              {total.toFixed(2)} so {organizationName} receives the full $
+                              {createdDonationAmount.toFixed(2)}.
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                     {method.type !== 'STRIPE' && (
                       <p className="mt-3 text-xs italic text-gray-400">
                         Your donation will be recorded by the organization once they confirm receipt.
                       </p>
                     )}
                     {method.type === 'STRIPE' && (() => {
-                      const pct = (method as any).stripeFeePercent ?? 2.9;
-                      const fixed = (method as any).stripeFeeFixed ?? 0.30;
-                      const rate = pct / 100;
-                      const total = Math.ceil(((createdDonationAmount + fixed) / (1 - rate)) * 100) / 100;
-                      const fee = total - createdDonationAmount;
+                      const total = calculateFeeInclusiveTotal(
+                        createdDonationAmount,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      const fee = calculateFeeAmount(
+                        createdDonationAmount,
+                        method.feePercent,
+                        method.feeFixed
+                      );
                       const canPayByCard = meetsStripeMinimum(createdDonationAmount);
                       return (
                         <div className="mt-3 space-y-2">

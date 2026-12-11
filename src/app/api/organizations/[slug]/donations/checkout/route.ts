@@ -4,6 +4,7 @@ import { buildCurrentVersionWhere } from "@/lib/temporal/temporal-utils";
 import { getStripe } from "@/lib/stripe";
 import { getPaymentMethodByType } from "@/services/payment-method.service";
 import { STRIPE_MINIMUM_USD } from "@/lib/stripe-minimum";
+import { calculateFeeInclusiveTotal } from "@/lib/payment-fees";
 import { z } from "zod";
 
 const checkoutSchema = z.object({
@@ -21,11 +22,6 @@ const checkoutSchema = z.object({
   isAnonymous: z.boolean().optional(),
   donationId: z.string().uuid().optional(),
 });
-
-function calculateTotalWithFees(donationAmount: number, feePercent: number, feeFixed: number): number {
-  const rate = feePercent / 100;
-  return Math.ceil(((donationAmount + feeFixed) / (1 - rate)) * 100) / 100;
-}
 
 /**
  * POST /api/organizations/[slug]/donations/checkout
@@ -89,10 +85,10 @@ export async function POST(
       process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin;
 
     // Always apply processing fees — org admin configures the rate
-    const chargeAmount = calculateTotalWithFees(
+    const chargeAmount = calculateFeeInclusiveTotal(
       validated.amount,
-      stripeMethod.stripeFeePercent,
-      stripeMethod.stripeFeeFixed
+      stripeMethod.feePercent,
+      stripeMethod.feeFixed
     );
 
     // Build Stripe line items
@@ -112,10 +108,10 @@ export async function POST(
         // Apply fees proportionally to each item
         const itemTotal = unitPrice * li.quantity;
         const feeShare = itemTotal / validated.amount;
-        const itemWithFees = calculateTotalWithFees(
+        const itemWithFees = calculateFeeInclusiveTotal(
           itemTotal,
-          stripeMethod.stripeFeePercent * feeShare,
-          stripeMethod.stripeFeeFixed * feeShare
+          stripeMethod.feePercent * feeShare,
+          stripeMethod.feeFixed * feeShare
         );
         return {
           price_data: {

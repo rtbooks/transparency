@@ -1114,8 +1114,10 @@ model OrganizationPaymentMethod {
   stripeAccountId      String? @map("stripe_account_id")
   stripeChargesEnabled Boolean @default(false) @map("stripe_charges_enabled")
   stripePayoutsEnabled Boolean @default(false) @map("stripe_payouts_enabled")
-  stripeFeePercent     Float   @default(2.2) @map("stripe_fee_percent") // e.g. 2.2 for 2.2%
-  stripeFeeFixed       Float   @default(0.30) @map("stripe_fee_fixed") // e.g. 0.30 for $0.30
+
+  // Donor-covered processing fees (used by payment methods that charge fees)
+  feePercent Float @default(0) @map("fee_percent") // e.g. 2.2 for 2.2%
+  feeFixed   Float @default(0) @map("fee_fixed") // e.g. 0.30 for $0.30
 
   // Digital payment handles (Venmo, PayPal, Cash App, Zelle)
   handle     String? // @handle or email address
