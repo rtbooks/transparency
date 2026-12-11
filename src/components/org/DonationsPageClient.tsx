@@ -11,6 +11,10 @@ import { RecordPaymentDialog, PaymentMethodType, PAYMENT_METHOD_LABELS } from '@
 import { trackEvent } from '@/lib/analytics';
 import { VenmoQRCode } from '@/components/donations/VenmoQRCode';
 import { meetsStripeMinimum, STRIPE_MINIMUM_USD } from '@/lib/stripe-minimum';
+import {
+  calculateFeeAmount,
+  calculateFeeInclusiveTotal,
+} from '@/lib/payment-fees';
 
 interface Payment {
   id: string;
@@ -30,6 +34,8 @@ interface PaymentMethodInfo {
   handle: string | null;
   payableTo: string | null;
   mailingAddress: string | null;
+  feePercent: number;
+  feeFixed: number;
 }
 
 const METHOD_ICONS: Record<PaymentMethodType, React.ElementType> = {
@@ -797,13 +803,36 @@ export function DonationsPageClient({
                         {method.instructions}
                       </p>
                     )}
-                    {method.type === 'VENMO' && method.handle && (
-                      <VenmoQRCode
-                        handle={method.handle}
-                        amount={payNowDonation.amount - payNowDonation.amountReceived}
-                        note={`Donation${payNowDonation.campaignName ? ` — ${payNowDonation.campaignName}` : ''}`}
-                      />
-                    )}
+                    {method.type === 'VENMO' && method.handle && (() => {
+                      const remaining = payNowDonation.amount - payNowDonation.amountReceived;
+                      const total = calculateFeeInclusiveTotal(
+                        remaining,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      const fee = calculateFeeAmount(
+                        remaining,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      return (
+                        <>
+                          <VenmoQRCode
+                            handle={method.handle}
+                            amount={total}
+                            note={`Donation${payNowDonation.campaignName ? ` — ${payNowDonation.campaignName}` : ''}`}
+                            pledgeId={payNowDonation.id}
+                          />
+                          {fee > 0 && (
+                            <p className="mt-2 text-xs text-gray-500">
+                              A processing fee of {formatCurrency(fee)} is included — send{' '}
+                              {formatCurrency(total)} so the organization receives the full{' '}
+                              {formatCurrency(remaining)}.
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                     {method.type !== 'STRIPE' && (
                       <p className="mt-3 text-xs italic text-gray-400">
                         Your donation will be recorded by the organization once they confirm receipt.
@@ -811,11 +840,16 @@ export function DonationsPageClient({
                     )}
                     {method.type === 'STRIPE' && (() => {
                       const remaining = payNowDonation.amount - payNowDonation.amountReceived;
-                      const pct = (method as any).stripeFeePercent ?? 2.9;
-                      const fixed = (method as any).stripeFeeFixed ?? 0.30;
-                      const rate = pct / 100;
-                      const total = Math.ceil(((remaining + fixed) / (1 - rate)) * 100) / 100;
-                      const fee = total - remaining;
+                      const total = calculateFeeInclusiveTotal(
+                        remaining,
+                        method.feePercent,
+                        method.feeFixed
+                      );
+                      const fee = calculateFeeAmount(
+                        remaining,
+                        method.feePercent,
+                        method.feeFixed
+                      );
                       const canPayByCard = meetsStripeMinimum(remaining);
                       return (
                         <div className="mt-3 space-y-2">

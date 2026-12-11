@@ -18,6 +18,8 @@ const updatePaymentMethodSchema = z.object({
   accountId: z.string().nullable().optional(),
   payableTo: z.string().nullable().optional(),
   mailingAddress: z.string().nullable().optional(),
+  feePercent: z.number().min(0).max(99.99).optional(),
+  feeFixed: z.number().min(0).max(100).optional(),
 });
 
 /**

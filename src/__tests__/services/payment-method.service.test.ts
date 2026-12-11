@@ -204,6 +204,72 @@ describe('Payment Method Service', () => {
       });
     });
 
+    it('should use Stripe processing fee defaults when not provided', async () => {
+      mockOpm.count.mockResolvedValue(0);
+      mockOpm.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'pm-new', ...data })
+      );
+
+      await createPaymentMethod({
+        organizationId: 'org-1',
+        type: 'STRIPE' as PaymentMethod,
+      });
+
+      expect(mockOpm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ feePercent: 2.2, feeFixed: 0.3 }),
+      });
+    });
+
+    it('should use Venmo processing fee defaults when not provided', async () => {
+      mockOpm.count.mockResolvedValue(0);
+      mockOpm.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'pm-new', ...data })
+      );
+
+      await createPaymentMethod({
+        organizationId: 'org-1',
+        type: 'VENMO' as PaymentMethod,
+      });
+
+      expect(mockOpm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ feePercent: 1.9, feeFixed: 0.1 }),
+      });
+    });
+
+    it('should default fees to zero for methods without processing fees', async () => {
+      mockOpm.count.mockResolvedValue(0);
+      mockOpm.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'pm-new', ...data })
+      );
+
+      await createPaymentMethod({
+        organizationId: 'org-1',
+        type: 'CHECK' as PaymentMethod,
+      });
+
+      expect(mockOpm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ feePercent: 0, feeFixed: 0 }),
+      });
+    });
+
+    it('should respect explicitly provided fees', async () => {
+      mockOpm.count.mockResolvedValue(0);
+      mockOpm.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'pm-new', ...data })
+      );
+
+      await createPaymentMethod({
+        organizationId: 'org-1',
+        type: 'VENMO' as PaymentMethod,
+        feePercent: 2.5,
+        feeFixed: 0.15,
+      });
+
+      expect(mockOpm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ feePercent: 2.5, feeFixed: 0.15 }),
+      });
+    });
+
     it('should respect explicit isEnabled = false', async () => {
       mockOpm.count.mockResolvedValue(0);
       mockOpm.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
@@ -424,21 +490,21 @@ describe('Payment Method Service', () => {
       });
     });
 
-    it('should persist stripeFeePercent changes', async () => {
-      await updatePaymentMethod('pm-1', 'org-1', { stripeFeePercent: 2.2 });
+    it('should persist feePercent changes', async () => {
+      await updatePaymentMethod('pm-1', 'org-1', { feePercent: 2.2 });
 
       expect(mockOpm.update).toHaveBeenCalledWith({
         where: { id: 'pm-1', organizationId: 'org-1' },
-        data: expect.objectContaining({ stripeFeePercent: 2.2 }),
+        data: expect.objectContaining({ feePercent: 2.2 }),
       });
     });
 
-    it('should persist stripeFeeFixed changes', async () => {
-      await updatePaymentMethod('pm-1', 'org-1', { stripeFeeFixed: 0.25 });
+    it('should persist feeFixed changes', async () => {
+      await updatePaymentMethod('pm-1', 'org-1', { feeFixed: 0.25 });
 
       expect(mockOpm.update).toHaveBeenCalledWith({
         where: { id: 'pm-1', organizationId: 'org-1' },
-        data: expect.objectContaining({ stripeFeeFixed: 0.25 }),
+        data: expect.objectContaining({ feeFixed: 0.25 }),
       });
     });
 
@@ -482,8 +548,8 @@ describe('Payment Method Service', () => {
       expect(callData).not.toHaveProperty('payableTo');
       expect(callData).not.toHaveProperty('mailingAddress');
       expect(callData).not.toHaveProperty('accountId');
-      expect(callData).not.toHaveProperty('stripeFeePercent');
-      expect(callData).not.toHaveProperty('stripeFeeFixed');
+      expect(callData).not.toHaveProperty('feePercent');
+      expect(callData).not.toHaveProperty('feeFixed');
     });
 
     it('should send empty data object when no fields provided', async () => {
@@ -575,6 +641,8 @@ describe('Payment Method Service', () => {
           stripeAccountId: 'acct_123',
           stripeChargesEnabled: true,
           stripePayoutsEnabled: false,
+          feePercent: 2.2,
+          feeFixed: 0.3,
           label: 'Credit / Debit Card',
         },
       });

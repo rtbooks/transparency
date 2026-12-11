@@ -11,6 +11,8 @@ export interface CreatePaymentMethodInput {
   label?: string | null;
   instructions?: string | null;
   stripeAccountId?: string | null;
+  feePercent?: number;
+  feeFixed?: number;
   handle?: string | null;
   accountId?: string | null;
   payableTo?: string | null;
@@ -25,13 +27,20 @@ export interface UpdatePaymentMethodInput {
   stripeAccountId?: string | null;
   stripeChargesEnabled?: boolean;
   stripePayoutsEnabled?: boolean;
-  stripeFeePercent?: number;
-  stripeFeeFixed?: number;
+  feePercent?: number;
+  feeFixed?: number;
   handle?: string | null;
   accountId?: string | null;
   payableTo?: string | null;
   mailingAddress?: string | null;
 }
+
+const DEFAULT_PROCESSING_FEES: Partial<
+  Record<PaymentMethod, { percent: number; fixed: number }>
+> = {
+  STRIPE: { percent: 2.2, fixed: 0.3 },
+  VENMO: { percent: 1.9, fixed: 0.1 },
+};
 
 // --- Service Functions ---
 
@@ -88,6 +97,8 @@ export async function createPaymentMethod(input: CreatePaymentMethodInput) {
     input.displayOrder = count;
   }
 
+  const defaultFees = DEFAULT_PROCESSING_FEES[input.type];
+
   return prisma.organizationPaymentMethod.create({
     data: {
       organizationId: input.organizationId,
@@ -97,6 +108,8 @@ export async function createPaymentMethod(input: CreatePaymentMethodInput) {
       label: input.label,
       instructions: input.instructions,
       stripeAccountId: input.stripeAccountId,
+      feePercent: input.feePercent ?? defaultFees?.percent ?? 0,
+      feeFixed: input.feeFixed ?? defaultFees?.fixed ?? 0,
       handle: input.handle,
       accountId: input.accountId,
       payableTo: input.payableTo,
@@ -125,10 +138,8 @@ export async function updatePaymentMethod(
     data.stripeChargesEnabled = input.stripeChargesEnabled;
   if (input.stripePayoutsEnabled !== undefined)
     data.stripePayoutsEnabled = input.stripePayoutsEnabled;
-  if (input.stripeFeePercent !== undefined)
-    data.stripeFeePercent = input.stripeFeePercent;
-  if (input.stripeFeeFixed !== undefined)
-    data.stripeFeeFixed = input.stripeFeeFixed;
+  if (input.feePercent !== undefined) data.feePercent = input.feePercent;
+  if (input.feeFixed !== undefined) data.feeFixed = input.feeFixed;
   if (input.handle !== undefined) data.handle = input.handle;
   if (input.accountId !== undefined) data.accountId = input.accountId;
   if (input.payableTo !== undefined) data.payableTo = input.payableTo;
@@ -194,6 +205,8 @@ export async function updateStripeConnectStatus(
       stripeAccountId,
       stripeChargesEnabled: chargesEnabled,
       stripePayoutsEnabled: payoutsEnabled,
+      feePercent: DEFAULT_PROCESSING_FEES.STRIPE!.percent,
+      feeFixed: DEFAULT_PROCESSING_FEES.STRIPE!.fixed,
       label: "Credit / Debit Card",
     },
   });

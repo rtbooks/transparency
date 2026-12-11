@@ -41,6 +41,8 @@ const PaymentMethodAdminResponseSchema = z.object({
   stripeAccountId: z.string().nullable(),
   stripeChargesEnabled: z.boolean(),
   stripePayoutsEnabled: z.boolean(),
+  feePercent: z.number(),
+  feeFixed: z.number(),
   handle: z.string().nullable(),
   accountId: z.string().nullable(),
   payableTo: z.string().nullable(),
@@ -58,6 +60,8 @@ const PaymentMethodPublicResponseSchema = z.object({
   handle: z.string().nullable(),
   payableTo: z.string().nullable(),
   mailingAddress: z.string().nullable(),
+  feePercent: z.number(),
+  feeFixed: z.number(),
 });
 
 /** The fields the POST endpoint must accept for creating a payment method */
@@ -84,8 +88,8 @@ const PaymentMethodUpdateRequestSchema = z.object({
   stripePayoutsEnabled: z.boolean().optional(),
   handle: z.string().nullable().optional(),
   accountId: z.string().nullable().optional(),
-  stripeFeePercent: z.number().optional(),
-  stripeFeeFixed: z.number().optional(),
+  feePercent: z.number().optional(),
+  feeFixed: z.number().optional(),
   payableTo: z.string().nullable().optional(),
   mailingAddress: z.string().nullable().optional(),
 });
@@ -106,6 +110,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: 'acct_123',
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
+        feePercent: 2.2,
+        feeFixed: 0.3,
         handle: null,
         accountId: null,
         payableTo: null,
@@ -130,6 +136,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: null,
         accountId: null,
         payableTo: 'Acme Nonprofit Inc.',
@@ -154,6 +162,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: '@acme-nonprofit',
         accountId: null,
         payableTo: null,
@@ -178,6 +188,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: null,
         accountId: null,
         payableTo: null,
@@ -202,6 +214,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: null,
         accountId: null,
         payableTo: null,
@@ -226,6 +240,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: null,
         accountId: null,
         payableTo: null,
@@ -250,6 +266,8 @@ describe('Payment Methods API Contract Tests', () => {
         stripeAccountId: null,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
+        feePercent: 0,
+        feeFixed: 0,
         handle: null,
         accountId: null,
         payableTo: null,
@@ -273,6 +291,8 @@ describe('Payment Methods API Contract Tests', () => {
         handle: '@acme-nonprofit',
         payableTo: null,
         mailingAddress: null,
+        feePercent: 1.9,
+        feeFixed: 0.1,
       };
 
       const result = PaymentMethodPublicResponseSchema.safeParse(response);
@@ -288,6 +308,8 @@ describe('Payment Methods API Contract Tests', () => {
         handle: null,
         payableTo: 'Acme Nonprofit',
         mailingAddress: '123 Main St, City, ST 12345',
+        feePercent: 0,
+        feeFixed: 0,
       };
 
       const result = PaymentMethodPublicResponseSchema.safeParse(response);
@@ -455,13 +477,13 @@ describe('Payment Methods API Contract Tests', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should accept stripeFeePercent update', () => {
-      const result = PaymentMethodUpdateRequestSchema.safeParse({ stripeFeePercent: 2.2 });
+    it('should accept feePercent update', () => {
+      const result = PaymentMethodUpdateRequestSchema.safeParse({ feePercent: 2.2 });
       expect(result.success).toBe(true);
     });
 
-    it('should accept stripeFeeFixed update', () => {
-      const result = PaymentMethodUpdateRequestSchema.safeParse({ stripeFeeFixed: 0.25 });
+    it('should accept feeFixed update', () => {
+      const result = PaymentMethodUpdateRequestSchema.safeParse({ feeFixed: 0.25 });
       expect(result.success).toBe(true);
     });
 
