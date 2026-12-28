@@ -27,7 +27,7 @@
     "stripe:listen": "stripe listen --forward-to localhost:3000/api/webhooks/stripe"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.15.2",
+    "@clerk/nextjs": "^7.15.3",
     "@hookform/resolvers": "^5.9.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -61,9 +61,9 @@
     "react": "^19.3.1",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.3.1",
-    "react-hook-form": "^7.93.0",
+    "react-hook-form": "^7.94.0",
     "recharts": "^2.12.0",
-    "resend": "^6.49.0",
+    "resend": "^6.51.2",
     "stripe": "^14.16.0",
     "tailwind-merge": "^3.7.3",
     "tailwindcss-animate": "^1.0.7",
